@@ -4345,7 +4345,7 @@
     async function syncConfigToSupabase() {
       if (!supabaseClient) return;
       try {
-        const { supabaseUrl, supabaseKey, ...rest } = cfg;
+        const { supabaseUrl, supabaseKey, senha, ...rest } = cfg;
         const { error } = await supabaseClient.from('config').upsert({ id: 1, ...rest });
         if (error) throw error;
       } catch (err) {
@@ -4521,76 +4521,86 @@
 
       if (supabaseClient) {
         try {
-          // Process pending deletions first
-          let delProds = [];
-          try { delProds = JSON.parse(localStorage.getItem('meuestoque_deleted_products') || '[]'); } catch(e) {}
-          for (const id of delProds) {
-            await deleteProductFromSupabase(id);
-          }
+          const { data: { session } } = await supabaseClient.auth.getSession();
+          if (session) {
+            authenticated = true;
+            sessionStorage.setItem('meuestoque_logged', 'true');
+            sessionStorage.setItem('meuestoque_user_role', session.user?.user_metadata?.role || 'admin');
 
-          let delSupps = [];
-          try { delSupps = JSON.parse(localStorage.getItem('meuestoque_deleted_suppliers') || '[]'); } catch(e) {}
-          for (const id of delSupps) {
-            await deleteSupplierFromSupabase(id);
-          }
+            // Process pending deletions first
+            let delProds = [];
+            try { delProds = JSON.parse(localStorage.getItem('meuestoque_deleted_products') || '[]'); } catch(e) {}
+            for (const id of delProds) {
+              await deleteProductFromSupabase(id);
+            }
 
-          const { data: dbCfg, error: cfgErr } = await supabaseClient.from('config').select('*').single();
-          if (!cfgErr && dbCfg) {
-            const { id, created_at, ...rest } = dbCfg;
-            cfg = { ...cfg, ...rest };
-          }
+            let delSupps = [];
+            try { delSupps = JSON.parse(localStorage.getItem('meuestoque_deleted_suppliers') || '[]'); } catch(e) {}
+            for (const id of delSupps) {
+              await deleteSupplierFromSupabase(id);
+            }
 
-          const { data: dbProducts, error: prodErr } = await supabaseClient.from('products').select('*').order('created_at', { ascending: true });
-          if (!prodErr && dbProducts && dbProducts.length > 0) {
-            let activeDelProds = [];
-            try { activeDelProds = JSON.parse(localStorage.getItem('meuestoque_deleted_products') || '[]'); } catch(e) {}
-            products = dbProducts
-              .filter(x => !activeDelProds.includes(x.id))
-              .map(x => ({
-                id: x.id,
+            const { data: dbCfg, error: cfgErr } = await supabaseClient.from('config').select('*').single();
+            if (!cfgErr && dbCfg) {
+              const { id, created_at, senha, ...rest } = dbCfg;
+              cfg = { ...cfg, ...rest };
+            }
+
+            const { data: dbProducts, error: prodErr } = await supabaseClient.from('products').select('*').order('created_at', { ascending: true });
+            if (!prodErr && dbProducts && dbProducts.length > 0) {
+              let activeDelProds = [];
+              try { activeDelProds = JSON.parse(localStorage.getItem('meuestoque_deleted_products') || '[]'); } catch(e) {}
+              products = dbProducts
+                .filter(x => !activeDelProds.includes(x.id))
+                .map(x => ({
+                  id: x.id,
+                  name: x.name,
+                  cat: x.cat,
+                  desc: x.desc,
+                  supplier: x.supplier,
+                  price: parseFloat(x.price),
+                  stock: parseInt(x.stock),
+                  min: parseInt(x.min)
+                }));
+            } else if (!prodErr && dbProducts && dbProducts.length === 0 && products.length > 0) {
+              // Supabase vazio, mas temos dados locais — sincronizar para a nuvem
+              for (const p of products) await syncProductToSupabase(p);
+            }
+
+            const { data: dbSuppliers, error: suppErr } = await supabaseClient.from('suppliers').select('*').order('created_at', { ascending: true });
+            if (!suppErr && dbSuppliers && dbSuppliers.length > 0) {
+              let activeDelSupps = [];
+              try { activeDelSupps = JSON.parse(localStorage.getItem('meuestoque_deleted_suppliers') || '[]'); } catch(e) {}
+              suppliers = dbSuppliers.filter(x => !activeDelSupps.includes(x.id));
+            } else if (!suppErr && dbSuppliers && dbSuppliers.length === 0 && suppliers.length > 0) {
+              for (const s of suppliers) await syncSupplierToSupabase(s);
+            }
+
+            const { data: dbLog, error: logErr } = await supabaseClient.from('log').select('*').order('created_at', { ascending: true });
+            if (!logErr && dbLog && dbLog.length > 0) {
+              log = dbLog.map(x => ({
+                id: x.product_id,
                 name: x.name,
-                cat: x.cat,
-                desc: x.desc,
                 supplier: x.supplier,
-                price: parseFloat(x.price),
-                stock: parseInt(x.stock),
-                min: parseInt(x.min)
+                qty: parseInt(x.qty),
+                unit: parseFloat(x.unit),
+                total: parseFloat(x.total),
+                time: x.time,
+                date: x.date
               }));
-          } else if (!prodErr && dbProducts && dbProducts.length === 0 && products.length > 0) {
-            // Supabase vazio, mas temos dados locais — sincronizar para a nuvem
-            for (const p of products) await syncProductToSupabase(p);
-          }
+            } else if (!logErr && dbLog && dbLog.length === 0 && log.length > 0) {
+              for (const entry of log) await insertLogToSupabase(entry);
+            }
 
-          const { data: dbSuppliers, error: suppErr } = await supabaseClient.from('suppliers').select('*').order('created_at', { ascending: true });
-          if (!suppErr && dbSuppliers && dbSuppliers.length > 0) {
-            let activeDelSupps = [];
-            try { activeDelSupps = JSON.parse(localStorage.getItem('meuestoque_deleted_suppliers') || '[]'); } catch(e) {}
-            suppliers = dbSuppliers.filter(x => !activeDelSupps.includes(x.id));
-          } else if (!suppErr && dbSuppliers && dbSuppliers.length === 0 && suppliers.length > 0) {
-            for (const s of suppliers) await syncSupplierToSupabase(s);
-          }
-
-          const { data: dbLog, error: logErr } = await supabaseClient.from('log').select('*').order('created_at', { ascending: true });
-          if (!logErr && dbLog && dbLog.length > 0) {
-            log = dbLog.map(x => ({
-              id: x.product_id,
-              name: x.name,
-              supplier: x.supplier,
-              qty: parseInt(x.qty),
-              unit: parseFloat(x.unit),
-              total: parseFloat(x.total),
-              time: x.time,
-              date: x.date
-            }));
-          } else if (!logErr && dbLog && dbLog.length === 0 && log.length > 0) {
-            for (const entry of log) await insertLogToSupabase(entry);
-          }
-
-          updateCounters();
-          saveDBLocalOnly();
-
-          if (authenticated) {
-            render();
+            updateCounters();
+            saveDBLocalOnly();
+            checkAuth();
+          } else {
+            authenticated = false;
+            sessionStorage.removeItem('meuestoque_logged');
+            sessionStorage.removeItem('aurum_logged');
+            sessionStorage.removeItem('meuestoque_user_role');
+            checkAuth();
           }
         } catch (err) {
           console.error("Erro ao sincronizar com Supabase:", err);
@@ -4603,11 +4613,11 @@
       }
     }
 
+    /* ══ AUTHENTICATION ══ */
+    let authenticated = false;
+
     // Load database immediately
     loadDB();
-
-    /* ══ AUTHENTICATION ══ */
-    let authenticated = (sessionStorage.getItem('meuestoque_logged') || sessionStorage.getItem('aurum_logged')) === 'true';
 
     function applySidebarLogo() {
       const sbLogo = document.getElementById('sb-company-logo');
@@ -4797,24 +4807,38 @@
       if (btn) { btn.disabled = true; btn.textContent = 'Verificando…'; }
 
       try {
-        // Gera hash SHA-256 da senha digitada — a senha nunca sai do dispositivo em texto puro
-        const hashBuffer = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(passInput));
-        const hashHex = Array.from(new Uint8Array(hashBuffer))
-          .map(b => b.toString(16).padStart(2, '0')).join('');
+        // Autenticação nativa via Supabase Auth
+        let { data: authData, error: authError } = await supabaseClient.auth.signInWithPassword({
+          email: emailInput,
+          password: passInput
+        });
 
-        // Consulta a tabela users no Supabase
-        const { data, error } = await supabaseClient
-          .from('users')
-          .select('id, email, role')
-          .eq('email', emailInput)
-          .eq('password_hash', hashHex)
-          .maybeSingle();
+        // Se ainda for conta legada da tabela public.users, migra automaticamente na primeira entrada
+        if (authError) {
+          try {
+            const { data: migData } = await supabaseClient.functions.invoke('auth-migrate', {
+              body: { email: emailInput, password: passInput }
+            });
+            if (migData && migData.migrated) {
+              const retry = await supabaseClient.auth.signInWithPassword({
+                email: emailInput,
+                password: passInput
+              });
+              authData = retry.data;
+              authError = retry.error;
+            }
+          } catch (migErr) {
+            console.warn('Migração legada não aplicada:', migErr);
+          }
+        }
 
-        if (data && !error) {
+        if (authData && authData.session && !authError) {
           sessionStorage.setItem('meuestoque_logged', 'true');
-          sessionStorage.setItem('meuestoque_user_role', data.role);
+          sessionStorage.setItem('meuestoque_user_role', authData.user?.user_metadata?.role || 'admin');
           authenticated = true;
           errorEl.style.display = 'none';
+
+          await loadDB();
 
           const card = document.querySelector('.login-card');
           if (card) {
@@ -4917,8 +4941,12 @@
     function handleLogout() {
 
       console.log('[debug] handleLogout() iniciado');
+      if (supabaseClient) {
+        supabaseClient.auth.signOut().catch(e => console.warn('signOut falhou', e));
+      }
       sessionStorage.removeItem('meuestoque_logged');
       sessionStorage.removeItem('aurum_logged');
+      sessionStorage.removeItem('meuestoque_user_role');
       authenticated = false;
 
       // Clear inputs
@@ -4991,7 +5019,7 @@
       }
 
       try {
-        const { data, error } = await supabaseClient.from('config').select('id').limit(1);
+        const { data, error } = await supabaseClient.rpc('health_check');
         if (error) throw error;
         badge.className = 'login-status-badge';
         badge.innerHTML = '<span class="badge-dot"></span>Sistema Online';
@@ -5022,7 +5050,7 @@
       }
 
       try {
-        const { data, error } = await supabaseClient.from('config').select('id').limit(1);
+        const { data, error } = await supabaseClient.rpc('health_check');
         if (error) throw error;
         badge.textContent = 'Online';
         desc.textContent = 'Conexão estabelecida com sucesso.';
@@ -5126,7 +5154,7 @@
       notify('Testando conexão...', 'info');
       try {
         const tempClient = supabase.createClient(url, key);
-        const { data, error } = await tempClient.from('config').select('id').limit(1);
+        const { data, error } = await tempClient.rpc('health_check');
         if (error) throw error;
         notify('Conexão estabelecida com sucesso!', 'ok');
       } catch (e) {
@@ -6178,7 +6206,7 @@
     </div>
   </div>`;
     }
-    function saveCfg() {
+    async function saveCfg() {
       const e = document.getElementById('c-emp'), cn = document.getElementById('c-cnpj'), em = document.getElementById('c-email');
       const addr = document.getElementById('c-address'), city = document.getElementById('c-city');
       const state = document.getElementById('c-state'), zip = document.getElementById('c-zip');
@@ -6210,15 +6238,33 @@
           notify('Digite a senha atual para confirmar', 'err');
           return;
         }
-        if (curPass !== cfg.senha) {
+        if (newPass.length < 6) {
+          notify('A nova senha deve ter pelo menos 6 caracteres', 'err');
+          return;
+        }
+        if (!supabaseClient) {
+          notify('Conecte-se ao Supabase para alterar a senha', 'err');
+          return;
+        }
+        const { data: userData } = await supabaseClient.auth.getUser();
+        const userEmail = userData?.user?.email;
+        if (!userEmail) {
+          notify('Sessão expirada. Faça login novamente.', 'err');
+          return;
+        }
+        const { error: verifyErr } = await supabaseClient.auth.signInWithPassword({
+          email: userEmail,
+          password: curPass
+        });
+        if (verifyErr) {
           notify('Senha atual incorreta', 'err');
           return;
         }
-        if (newPass.length < 4) {
-          notify('A nova senha deve ter pelo menos 4 caracteres', 'err');
+        const { error: updateErr } = await supabaseClient.auth.updateUser({ password: newPass });
+        if (updateErr) {
+          notify('Erro ao alterar senha: ' + updateErr.message, 'err');
           return;
         }
-        cfg.senha = newPass;
         notify('Senha alterada com sucesso', 'ok');
       }
 
