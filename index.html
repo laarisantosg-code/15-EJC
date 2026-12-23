@@ -8,7 +8,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css" />
   <link
-    href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Lato:wght@300;400;700&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Inter:wght@400;500;600;700&display=swap"
     rel="stylesheet" />
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Elms+Sans:ital,wght@0,100..900;1,100..900&family=Goldman:wght@400;700&family=Roboto+Condensed:ital,wght@0,100..900;1,100..900&family=Smooch+Sans:wght@100..900&display=swap');
@@ -47,9 +47,10 @@
       --n-err-bg: #2A0F0F;
       --n-info-bg: #1A1A2A;
       --opt-bg: #1C1C27;
-      --r: 12px;
-      --rm: 9px;
+      --r: 10px;
+      --rm: 10px;
       --rs: 10px;
+      --radius: 10px;
     }
 
     :root.light {
@@ -3755,6 +3756,338 @@
     }
     ::view-transition-new(root) {
       z-index: 9999;
+    }
+
+    /* ═══════════════════════════════════════════════════════════════
+       DESIGN REFINEMENT: UNIFORM 10PX RADIUS + DARK GLASSMORPHISM
+       (Removes generic AI-template styling; keeps light mode crisp)
+       ═══════════════════════════════════════════════════════════════ */
+    :root {
+      --radius: 10px;
+      --r: 10px;
+      --rm: 10px;
+      --rs: 10px;
+      --accent: #d6ae55;
+      --accent-hover: #e2bc68;
+      --accent-active: #c59c44;
+      --accent-ink: #0b0d12;
+      --hairline: rgba(255, 255, 255, 0.08);
+      --hairline-strong: rgba(255, 255, 255, 0.15);
+      --glass-bg: rgba(16, 20, 31, 0.56);
+      --glass-bg-elevated: rgba(23, 28, 43, 0.62);
+      --glass-bg-hover: rgba(30, 37, 56, 0.72);
+      --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+      --glass-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
+    }
+
+    :root.light {
+      --hairline: rgba(15, 23, 42, 0.09);
+      --hairline-strong: rgba(15, 23, 42, 0.16);
+      --accent: #b88926;
+      --accent-hover: #a5791e;
+      --accent-active: #916918;
+      --accent-ink: #ffffff;
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+      letter-spacing: -0.01em;
+    }
+
+    /* Uniform 10px corners across all UI surfaces & controls */
+    .sc,
+    .sec,
+    .scard,
+    .kpi-card,
+    .product-card,
+    .prod-thumb,
+    .si,
+    .ni,
+    .sub-item,
+    .sidebar-submenu,
+    .cart-panel,
+    .cart-panel .cart-summary,
+    .cart-panel .cart-item,
+    .cart-panel .saved-order,
+    .btn,
+    .btn-gold,
+    .btn-ghost,
+    .btn-sm,
+    .btn-icon,
+    .btn-del,
+    .btn-red,
+    .btn-ok,
+    .btn-menu-toggle,
+    .theme-btn,
+    .badge,
+    .modal,
+    .login-card,
+    .login-status-badge,
+    .prod-view-image-container,
+    .prod-view-detail-card,
+    .prod-view-desc-box,
+    .prod-view-cat-badge,
+    .prod-view-detail-card .detail-icon,
+    .sb-logo,
+    #sb-company-logo,
+    input,
+    select,
+    textarea,
+    .search-box,
+    .srch,
+    .f-inp,
+    .f-sel,
+    .filter-banner,
+    .tbl-wrap,
+    .toast,
+    .ntf-item {
+      border-radius: var(--radius) !important;
+    }
+
+    /* Keep indicator dots circular */
+    .badge-dot {
+      border-radius: 50% !important;
+    }
+
+    /* Tabular numbers for financial & inventory metrics */
+    .sv,
+    .pc-stats,
+    .cart-summary,
+    .cart-item,
+    td,
+    .kpi-val {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Refined primary button: clean matte accent, no cheesy metallic gradient */
+    .btn-gold {
+      background: var(--accent) !important;
+      background-image: none !important;
+      color: var(--accent-ink) !important;
+      border: 1px solid rgba(255, 255, 255, 0.16) !important;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.25) !important;
+      font-weight: 600 !important;
+      letter-spacing: -0.01em;
+    }
+
+    .btn-gold:hover {
+      background: var(--accent-hover) !important;
+      background-image: none !important;
+      transform: translateY(-1px);
+      box-shadow: 0 6px 18px rgba(214, 174, 85, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.3) !important;
+    }
+
+    .btn-gold:active {
+      background: var(--accent-active) !important;
+      transform: translateY(0);
+    }
+
+    /* Clean product card layout & aligned footers */
+    .product-grid {
+      gap: 1rem !important;
+      padding: 1.25rem !important;
+    }
+
+    .product-card {
+      padding: 1rem !important;
+      gap: 0.75rem !important;
+      min-height: 248px;
+      display: flex !important;
+      flex-direction: column !important;
+    }
+
+    .pc-title {
+      font-size: 14.5px !important;
+      font-weight: 600 !important;
+      letter-spacing: -0.015em;
+      margin-bottom: 0.3rem !important;
+    }
+
+    .pc-desc {
+      font-size: 12.2px !important;
+      line-height: 1.45 !important;
+      min-height: 2.3rem !important;
+    }
+
+    .pc-meta {
+      flex-direction: column !important;
+      gap: 0.22rem !important;
+      font-size: 11.8px !important;
+      opacity: 0.85;
+    }
+
+    .pc-stats {
+      margin-top: auto !important;
+      padding-top: 0.65rem;
+      border-top: 1px solid var(--hairline);
+      font-size: 13px !important;
+      align-items: baseline;
+    }
+
+    .pc-actions {
+      gap: 0.5rem !important;
+    }
+
+    .prod-thumb {
+      width: 36px !important;
+      height: 36px !important;
+      font-size: 12px !important;
+      font-weight: 600 !important;
+      letter-spacing: 0.04em;
+      background: rgba(148, 163, 184, 0.1) !important;
+      background-image: none !important;
+      border: 1px solid var(--hairline) !important;
+      color: var(--text-s) !important;
+    }
+
+    .badge {
+      padding: 4px 9px !important;
+      font-size: 10.5px !important;
+      font-weight: 600 !important;
+      letter-spacing: 0.04em;
+    }
+
+    /* ══ DARK MODE GLASSMORPHISM (applies only when NOT in .light mode) ══ */
+    :root:not(.light) body {
+      background-color: #070910 !important;
+      background-image:
+        radial-gradient(ellipse 65% 50% at 12% 8%, rgba(56, 86, 150, 0.19) 0%, transparent 62%),
+        radial-gradient(ellipse 55% 45% at 88% 12%, rgba(214, 174, 85, 0.11) 0%, transparent 58%),
+        radial-gradient(ellipse 60% 55% at 72% 92%, rgba(45, 72, 130, 0.16) 0%, transparent 65%),
+        radial-gradient(ellipse 45% 40% at 15% 88%, rgba(99, 102, 241, 0.08) 0%, transparent 60%) !important;
+      background-attachment: fixed !important;
+    }
+
+    :root:not(.light) .sidebar {
+      background: rgba(11, 14, 22, 0.66) !important;
+      backdrop-filter: blur(22px) saturate(150%) !important;
+      -webkit-backdrop-filter: blur(22px) saturate(150%) !important;
+      border-right: 1px solid var(--hairline) !important;
+    }
+
+    :root:not(.light) .topbar {
+      background: rgba(11, 14, 22, 0.56) !important;
+      backdrop-filter: blur(20px) saturate(145%) !important;
+      -webkit-backdrop-filter: blur(20px) saturate(145%) !important;
+      border-bottom: 1px solid var(--hairline) !important;
+    }
+
+    :root:not(.light) .sc,
+    :root:not(.light) .sec,
+    :root:not(.light) .scard,
+    :root:not(.light) .kpi-card,
+    :root:not(.light) .cart-panel {
+      background: var(--glass-bg) !important;
+      backdrop-filter: blur(20px) saturate(145%) !important;
+      -webkit-backdrop-filter: blur(20px) saturate(145%) !important;
+      border: 1px solid var(--hairline) !important;
+      box-shadow: var(--glass-shadow), var(--glass-highlight) !important;
+    }
+
+    :root:not(.light) .sec-hd {
+      border-bottom: 1px solid var(--hairline) !important;
+    }
+
+    :root:not(.light) .product-card {
+      background: var(--glass-bg-elevated) !important;
+      backdrop-filter: blur(18px) saturate(145%) !important;
+      -webkit-backdrop-filter: blur(18px) saturate(145%) !important;
+      border: 1px solid var(--hairline) !important;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24), var(--glass-highlight) !important;
+    }
+
+    :root:not(.light) .product-card:hover,
+    :root:not(.light) .sc:hover {
+      background: var(--glass-bg-hover) !important;
+      border-color: var(--hairline-strong) !important;
+      box-shadow: 0 14px 34px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.11) !important;
+    }
+
+    :root:not(.light) .cart-panel .cart-summary,
+    :root:not(.light) .cart-panel .cart-item,
+    :root:not(.light) .cart-panel .saved-order,
+    :root:not(.light) .sidebar-submenu {
+      background: rgba(255, 255, 255, 0.03) !important;
+      border: 1px solid var(--hairline) !important;
+      box-shadow: var(--glass-highlight) !important;
+    }
+
+    :root:not(.light) .cart-panel .cart-head,
+    :root:not(.light) .cart-panel .cart-footer {
+      border-color: var(--hairline) !important;
+    }
+
+    /* Glass inputs, selects & secondary buttons */
+    :root:not(.light) input,
+    :root:not(.light) select,
+    :root:not(.light) textarea,
+    :root:not(.light) .btn-ghost,
+    :root:not(.light) .btn-icon,
+    :root:not(.light) .theme-btn {
+      background: rgba(255, 255, 255, 0.04) !important;
+      backdrop-filter: blur(14px) !important;
+      -webkit-backdrop-filter: blur(14px) !important;
+      border: 1px solid var(--hairline) !important;
+      color: var(--text) !important;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05) !important;
+    }
+
+    :root:not(.light) input:focus,
+    :root:not(.light) select:focus,
+    :root:not(.light) textarea:focus {
+      border-color: rgba(214, 174, 85, 0.5) !important;
+      background: rgba(255, 255, 255, 0.06) !important;
+      box-shadow: 0 0 0 3px rgba(214, 174, 85, 0.12) !important;
+      outline: none !important;
+    }
+
+    :root:not(.light) .btn-ghost:hover,
+    :root:not(.light) .btn-icon:hover,
+    :root:not(.light) .theme-btn:hover {
+      background: rgba(255, 255, 255, 0.09) !important;
+      border-color: var(--hairline-strong) !important;
+    }
+
+    /* Calm down neon KPI icon boxes in dark mode */
+    :root:not(.light) .si {
+      background: rgba(255, 255, 255, 0.045) !important;
+      border: 1px solid var(--hairline) !important;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+    }
+
+    :root:not(.light) .si-gold { color: #d6ae55 !important; }
+    :root:not(.light) .si-blue { color: #93c5fd !important; }
+    :root:not(.light) .si-green { color: #86efac !important; }
+    :root:not(.light) .si-red { color: #fca5a5 !important; }
+
+    /* Glass modals & login card in dark mode */
+    :root:not(.light) .modal,
+    :root:not(.light) .login-card {
+      background: rgba(14, 18, 28, 0.76) !important;
+      backdrop-filter: blur(26px) saturate(160%) !important;
+      -webkit-backdrop-filter: blur(26px) saturate(160%) !important;
+      border: 1px solid rgba(255, 255, 255, 0.11) !important;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+    }
+
+    :root:not(.light) .ni.active {
+      background: rgba(214, 174, 85, 0.12) !important;
+      border: 1px solid rgba(214, 174, 85, 0.28) !important;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+    }
+
+    :root:not(.light) .ni:hover {
+      background: rgba(255, 255, 255, 0.05) !important;
+    }
+
+    /* Clean light mode structural borders (no harsh gold gridlines) */
+    :root.light .sidebar,
+    :root.light .topbar,
+    :root.light .sc,
+    :root.light .sec,
+    :root.light .product-card,
+    :root.light .cart-panel {
+      border-color: var(--hairline) !important;
     }
   </style>
 </head>
