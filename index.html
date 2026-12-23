@@ -4425,6 +4425,10 @@
           <div style="font-size: 9.5px; color: var(--gold); font-weight: 600; letter-spacing: 1.5px; text-transform: uppercase; margin-top: 1px; line-height: 1;">15° EJC</div>
         </div>
       </div>
+      <div id="workspace-switcher-wrap" style="display:none; padding: 0.7rem 0.85rem 0.25rem;">
+        <label for="workspace-switcher" style="display:block; font-size:9.5px; letter-spacing:1.4px; text-transform:uppercase; color:var(--text-m); font-weight:600; margin-bottom:5px;">Banco ativo</label>
+        <select id="workspace-switcher" onchange="switchWorkspace(this.value)" style="width:100%; padding:7px 9px; font-size:12px;"></select>
+      </div>
       <nav class="sb-nav">
         <div class="sb-sec">Principal</div>
         <div class="ni" onclick="goPage('estoque',this)">
@@ -4631,6 +4635,159 @@
     let cfg = { ...defaultCfg };
     let admins = [];
     let nProd = 1, nSupp = 1;
+    let currentUserEmail = '';
+    let activeWorkspaceOwner = '';
+    let sharedWithMe = [];
+    let mySharedUsers = [];
+
+    function configRowId(ownerEmail) {
+      const normalized = (ownerEmail || '').trim().toLowerCase();
+      if (!normalized || normalized === 'muurisattos@gmail.com') return 1;
+      let hash = 2166136261;
+      for (let i = 0; i < normalized.length; i++) {
+        hash ^= normalized.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+      }
+      return (Math.abs(hash) % 2000000000) + 2;
+    }
+
+    function workspaceIdTag(ownerEmail) {
+      const normalized = (ownerEmail || '').trim().toLowerCase();
+      if (!normalized || normalized === 'muurisattos@gmail.com') return '';
+      let hash = 0;
+      for (let i = 0; i < normalized.length; i++) {
+        hash = ((hash << 5) - hash + normalized.charCodeAt(i)) | 0;
+      }
+      return Math.abs(hash).toString(36).toUpperCase().slice(0, 4);
+    }
+
+    function clearWorkspaceLocalCache() {
+      [
+        'meuestoque_products', 'aurum_products',
+        'meuestoque_suppliers', 'aurum_suppliers',
+        'meuestoque_log', 'aurum_log',
+        'meuestoque_entries',
+        'meuestoque_cart', 'aurum_cart',
+        'meuestoque_cartBuyer',
+        'meuestoque_orders',
+        'meuestoque_deleted_products',
+        'meuestoque_deleted_suppliers',
+        'meuestoque_cfg', 'aurum_cfg'
+      ].forEach(k => localStorage.removeItem(k));
+    }
+
+    function renderWorkspaceSwitcher() {
+      const wrap = document.getElementById('workspace-switcher-wrap');
+      const sel = document.getElementById('workspace-switcher');
+      if (!wrap || !sel || !currentUserEmail) {
+        if (wrap) wrap.style.display = 'none';
+        return;
+      }
+      if (!sharedWithMe.length) {
+        wrap.style.display = 'none';
+        return;
+      }
+      wrap.style.display = 'block';
+      const opts = [
+        `<option value="${currentUserEmail}" ${activeWorkspaceOwner === currentUserEmail ? 'selected' : ''}>Meu banco (${currentUserEmail})</option>`,
+        ...sharedWithMe.map(item => {
+          const roleLbl = item.role === 'viewer' ? 'leitura' : 'editor';
+          return `<option value="${item.owner_email}" ${activeWorkspaceOwner === item.owner_email ? 'selected' : ''}>${item.owner_email} (${roleLbl})</option>`;
+        })
+      ];
+      sel.innerHTML = opts.join('');
+    }
+
+    async function switchWorkspace(targetOwner) {
+      const normalized = (targetOwner || '').trim().toLowerCase();
+      if (!normalized || normalized === activeWorkspaceOwner) return;
+      activeWorkspaceOwner = normalized;
+      sessionStorage.setItem('meuestoque_active_workspace', normalized);
+      products = [];
+      suppliers = [];
+      log = [];
+      cart = [];
+      cartBuyer = '';
+      clearWorkspaceLocalCache();
+      await loadDB();
+      render();
+      notify(`Banco alterado para ${normalized}`, 'ok');
+    }
+
+    async function loadWorkspaceAccess() {
+      if (!supabaseClient || !currentUserEmail) return;
+      try {
+        const { data, error } = await supabaseClient
+          .from('workspace_access')
+          .select('id, owner_email, shared_with_email, role, created_at')
+          .order('created_at', { ascending: true });
+        if (error) throw error;
+        const rows = data || [];
+        mySharedUsers = rows.filter(r => (r.owner_email || '').toLowerCase() === currentUserEmail);
+        sharedWithMe = rows.filter(r => (r.shared_with_email || '').toLowerCase() === currentUserEmail);
+      } catch (err) {
+        console.error('Erro ao carregar permissões de banco:', err);
+        mySharedUsers = [];
+        sharedWithMe = [];
+      }
+    }
+
+    async function grantWorkspaceAccess() {
+      if (!supabaseClient || !currentUserEmail) {
+        notify('Faça login para compartilhar acesso.', 'err');
+        return;
+      }
+      const emailEl = document.getElementById('share-email-input');
+      const roleEl = document.getElementById('share-role-select');
+      const targetEmail = (emailEl?.value || '').trim().toLowerCase();
+      const role = roleEl?.value === 'viewer' ? 'viewer' : 'editor';
+
+      if (!targetEmail || !targetEmail.includes('@')) {
+        notify('Digite um e-mail válido.', 'err');
+        return;
+      }
+      if (targetEmail === currentUserEmail) {
+        notify('Você já é dono do seu próprio banco.', 'info');
+        return;
+      }
+
+      try {
+        const { error } = await supabaseClient
+          .from('workspace_access')
+          .upsert(
+            { owner_email: currentUserEmail, shared_with_email: targetEmail, role },
+            { onConflict: 'owner_email,shared_with_email' }
+          );
+        if (error) throw error;
+        if (emailEl) emailEl.value = '';
+        await loadWorkspaceAccess();
+        renderWorkspaceSwitcher();
+        render();
+        notify(`Acesso concedido para ${targetEmail}!`, 'ok');
+      } catch (err) {
+        console.error('Erro ao conceder acesso:', err);
+        notify('Erro ao conceder acesso: ' + (err.message || 'tente novamente'), 'err');
+      }
+    }
+
+    async function revokeWorkspaceAccess(accessId, targetEmail) {
+      if (!supabaseClient || !accessId) return;
+      try {
+        const { error } = await supabaseClient
+          .from('workspace_access')
+          .delete()
+          .eq('id', accessId)
+          .eq('owner_email', currentUserEmail);
+        if (error) throw error;
+        await loadWorkspaceAccess();
+        renderWorkspaceSwitcher();
+        render();
+        notify(`Acesso revogado para ${targetEmail}.`, 'ok');
+      } catch (err) {
+        console.error('Erro ao revogar acesso:', err);
+        notify('Erro ao revogar acesso.', 'err');
+      }
+    }
 
 
     /* ══ PERSISTENCE ══ */
@@ -4650,6 +4807,7 @@
     }
 
     function saveDBLocalOnly() {
+      if (activeWorkspaceOwner) localStorage.setItem('meuestoque_workspace_owner', activeWorkspaceOwner);
       localStorage.setItem('meuestoque_products', JSON.stringify(products));
       localStorage.setItem('meuestoque_suppliers', JSON.stringify(suppliers));
       localStorage.setItem('meuestoque_log', JSON.stringify(log));
@@ -4676,10 +4834,14 @@
     }
 
     async function syncConfigToSupabase() {
-      if (!supabaseClient) return;
+      if (!supabaseClient || !activeWorkspaceOwner) return;
       try {
-        const { supabaseUrl, supabaseKey, senha, ...rest } = cfg;
-        const { error } = await supabaseClient.from('config').upsert({ id: 1, ...rest });
+        const { supabaseUrl, supabaseKey, senha, owner_email, ...rest } = cfg;
+        const { error } = await supabaseClient.from('config').upsert({
+          id: configRowId(activeWorkspaceOwner),
+          owner_email: activeWorkspaceOwner,
+          ...rest
+        });
         if (error) throw error;
       } catch (err) {
         console.error("Erro ao salvar config no Supabase:", err);
@@ -4687,10 +4849,11 @@
     }
 
     async function syncProductToSupabase(p) {
-      if (!supabaseClient) return;
+      if (!supabaseClient || !activeWorkspaceOwner) return;
       try {
         const { error } = await supabaseClient.from('products').upsert({
           id: p.id,
+          owner_email: activeWorkspaceOwner,
           name: p.name,
           cat: p.cat,
           desc: p.desc,
@@ -4738,9 +4901,9 @@
     }
 
     async function deleteProductFromSupabase(id) {
-      if (!supabaseClient) return true;
+      if (!supabaseClient || !activeWorkspaceOwner) return true;
       try {
-        const { error } = await supabaseClient.from('products').delete().eq('id', id);
+        const { error } = await supabaseClient.from('products').delete().eq('id', id).eq('owner_email', activeWorkspaceOwner);
         if (error) throw error;
         removeDeletedProductTracking(id);
         return true;
@@ -4751,9 +4914,9 @@
     }
 
     async function syncSupplierToSupabase(s) {
-      if (!supabaseClient) return;
+      if (!supabaseClient || !activeWorkspaceOwner) return;
       try {
-        const { error } = await supabaseClient.from('suppliers').upsert(s);
+        const { error } = await supabaseClient.from('suppliers').upsert({ ...s, owner_email: activeWorkspaceOwner });
         if (error) throw error;
       } catch (err) {
         console.error("Erro ao sincronizar fornecedor:", err);
@@ -4761,9 +4924,9 @@
     }
 
     async function deleteSupplierFromSupabase(id) {
-      if (!supabaseClient) return true;
+      if (!supabaseClient || !activeWorkspaceOwner) return true;
       try {
-        const { error } = await supabaseClient.from('suppliers').delete().eq('id', id);
+        const { error } = await supabaseClient.from('suppliers').delete().eq('id', id).eq('owner_email', activeWorkspaceOwner);
         if (error) throw error;
         removeDeletedSupplierTracking(id);
         return true;
@@ -4774,9 +4937,10 @@
     }
 
     async function insertLogToSupabase(entry) {
-      if (!supabaseClient) return;
+      if (!supabaseClient || !activeWorkspaceOwner) return;
       try {
         await supabaseClient.from('log').insert({
+          owner_email: activeWorkspaceOwner,
           product_id: entry.id,
           name: entry.name,
           supplier: entry.supplier,
@@ -4792,9 +4956,9 @@
     }
 
     async function clearLogFromSupabase() {
-      if (!supabaseClient) return;
+      if (!supabaseClient || !activeWorkspaceOwner) return;
       try {
-        await supabaseClient.from('log').delete().gt('id', 0);
+        await supabaseClient.from('log').delete().eq('owner_email', activeWorkspaceOwner);
       } catch (err) {
         console.error("Erro ao limpar logs no Supabase:", err);
       }
@@ -4802,7 +4966,7 @@
 
     function updateCounters() {
       products.forEach(prod => {
-        const match = prod.id.match(/MEU-(\d+)/);
+        const match = String(prod.id || '').match(/MEU-(?:[A-Z0-9]+-)?(\d+)/);
         if (match) {
           const num = parseInt(match[1]);
           if (num >= nProd) nProd = num + 1;
@@ -4810,7 +4974,7 @@
       });
 
       suppliers.forEach(supp => {
-        const match = supp.id.match(/SUP-(\d+)/);
+        const match = String(supp.id || '').match(/SUP-(?:[A-Z0-9]+-)?(\d+)/);
         if (match) {
           const num = parseInt(match[1]);
           if (num >= nSupp) nSupp = num + 1;
@@ -4857,8 +5021,26 @@
           const { data: { session } } = await supabaseClient.auth.getSession();
           if (session) {
             authenticated = true;
+            currentUserEmail = (session.user?.email || '').trim().toLowerCase();
             sessionStorage.setItem('meuestoque_logged', 'true');
             sessionStorage.setItem('meuestoque_user_role', session.user?.user_metadata?.role || 'admin');
+
+            await loadWorkspaceAccess();
+
+            const savedWs = (sessionStorage.getItem('meuestoque_active_workspace') || '').trim().toLowerCase();
+            const allowedWs = [currentUserEmail, ...sharedWithMe.map(x => (x.owner_email || '').toLowerCase())];
+            activeWorkspaceOwner = allowedWs.includes(savedWs) ? savedWs : currentUserEmail;
+            sessionStorage.setItem('meuestoque_active_workspace', activeWorkspaceOwner);
+
+            const cachedOwner = (localStorage.getItem('meuestoque_workspace_owner') || '').trim().toLowerCase();
+            if (cachedOwner && cachedOwner !== activeWorkspaceOwner) {
+              products = [];
+              suppliers = [];
+              log = [];
+              cart = [];
+              cartBuyer = '';
+              clearWorkspaceLocalCache();
+            }
 
             // Process pending deletions first
             let delProds = [];
@@ -4873,14 +5055,24 @@
               await deleteSupplierFromSupabase(id);
             }
 
-            const { data: dbCfg, error: cfgErr } = await supabaseClient.from('config').select('*').single();
+            const { data: dbCfg, error: cfgErr } = await supabaseClient
+              .from('config')
+              .select('*')
+              .eq('owner_email', activeWorkspaceOwner)
+              .maybeSingle();
             if (!cfgErr && dbCfg) {
-              const { id, created_at, senha, ...rest } = dbCfg;
-              cfg = { ...cfg, ...rest };
+              const { id, created_at, senha, owner_email, ...rest } = dbCfg;
+              cfg = { ...defaultCfg, ...rest, supabaseUrl: cfg.supabaseUrl, supabaseKey: cfg.supabaseKey };
+            } else {
+              cfg = { ...defaultCfg, supabaseUrl: cfg.supabaseUrl, supabaseKey: cfg.supabaseKey };
             }
 
-            const { data: dbProducts, error: prodErr } = await supabaseClient.from('products').select('*').order('created_at', { ascending: true });
-            if (!prodErr && dbProducts && dbProducts.length > 0) {
+            const { data: dbProducts, error: prodErr } = await supabaseClient
+              .from('products')
+              .select('*')
+              .eq('owner_email', activeWorkspaceOwner)
+              .order('created_at', { ascending: true });
+            if (!prodErr && Array.isArray(dbProducts)) {
               let activeDelProds = [];
               try { activeDelProds = JSON.parse(localStorage.getItem('meuestoque_deleted_products') || '[]'); } catch(e) {}
               products = dbProducts
@@ -4895,22 +5087,25 @@
                   stock: parseInt(x.stock),
                   min: parseInt(x.min)
                 }));
-            } else if (!prodErr && dbProducts && dbProducts.length === 0 && products.length > 0) {
-              // Supabase vazio, mas temos dados locais — sincronizar para a nuvem
-              for (const p of products) await syncProductToSupabase(p);
             }
 
-            const { data: dbSuppliers, error: suppErr } = await supabaseClient.from('suppliers').select('*').order('created_at', { ascending: true });
-            if (!suppErr && dbSuppliers && dbSuppliers.length > 0) {
+            const { data: dbSuppliers, error: suppErr } = await supabaseClient
+              .from('suppliers')
+              .select('*')
+              .eq('owner_email', activeWorkspaceOwner)
+              .order('created_at', { ascending: true });
+            if (!suppErr && Array.isArray(dbSuppliers)) {
               let activeDelSupps = [];
               try { activeDelSupps = JSON.parse(localStorage.getItem('meuestoque_deleted_suppliers') || '[]'); } catch(e) {}
               suppliers = dbSuppliers.filter(x => !activeDelSupps.includes(x.id));
-            } else if (!suppErr && dbSuppliers && dbSuppliers.length === 0 && suppliers.length > 0) {
-              for (const s of suppliers) await syncSupplierToSupabase(s);
             }
 
-            const { data: dbLog, error: logErr } = await supabaseClient.from('log').select('*').order('created_at', { ascending: true });
-            if (!logErr && dbLog && dbLog.length > 0) {
+            const { data: dbLog, error: logErr } = await supabaseClient
+              .from('log')
+              .select('*')
+              .eq('owner_email', activeWorkspaceOwner)
+              .order('created_at', { ascending: true });
+            if (!logErr && Array.isArray(dbLog)) {
               log = dbLog.map(x => ({
                 id: x.product_id,
                 name: x.name,
@@ -4921,18 +5116,25 @@
                 time: x.time,
                 date: x.date
               }));
-            } else if (!logErr && dbLog && dbLog.length === 0 && log.length > 0) {
-              for (const entry of log) await insertLogToSupabase(entry);
             }
 
+            nProd = 1;
+            nSupp = 1;
             updateCounters();
             saveDBLocalOnly();
+            renderWorkspaceSwitcher();
             checkAuth();
           } else {
             authenticated = false;
+            currentUserEmail = '';
+            activeWorkspaceOwner = '';
+            sharedWithMe = [];
+            mySharedUsers = [];
             sessionStorage.removeItem('meuestoque_logged');
             sessionStorage.removeItem('aurum_logged');
             sessionStorage.removeItem('meuestoque_user_role');
+            sessionStorage.removeItem('meuestoque_active_workspace');
+            renderWorkspaceSwitcher();
             checkAuth();
           }
         } catch (err) {
@@ -5280,7 +5482,20 @@
       sessionStorage.removeItem('meuestoque_logged');
       sessionStorage.removeItem('aurum_logged');
       sessionStorage.removeItem('meuestoque_user_role');
+      sessionStorage.removeItem('meuestoque_active_workspace');
+      clearWorkspaceLocalCache();
+      localStorage.removeItem('meuestoque_workspace_owner');
+      products = [];
+      suppliers = [];
+      log = [];
+      cart = [];
+      cartBuyer = '';
+      currentUserEmail = '';
+      activeWorkspaceOwner = '';
+      sharedWithMe = [];
+      mySharedUsers = [];
       authenticated = false;
+      renderWorkspaceSwitcher();
 
       // Clear inputs
       const emailInput = document.getElementById('login-email');
@@ -5502,7 +5717,10 @@
 
 
     /* ══ HELPERS ══ */
-    const genId = (p, n) => p + '-' + String(n).padStart(3, '0');
+    const genId = (p, n) => {
+      const tag = workspaceIdTag(activeWorkspaceOwner);
+      return tag ? `${p}-${tag}-${String(n).padStart(3, '0')}` : `${p}-${String(n).padStart(3, '0')}`;
+    };
     const stOf = s => s === 0 ? { c: 'b-err', l: 'Sem estoque', k: 'out' } : s <= 10 ? { c: 'b-warn', l: 'Baixo', k: 'low' } : { c: 'b-ok', l: 'Em estoque', k: 'ok' };
     const fmt = v => 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const nowT = () => new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
@@ -6067,19 +6285,17 @@
       localStorage.removeItem('meuestoque_deleted_suppliers');
 
       // 2. Limpar do Supabase se conectado
-      if (supabaseClient) {
+      if (supabaseClient && activeWorkspaceOwner) {
         notify('Limpando dados da nuvem...', 'info');
         try {
-          // Deleta todos os logs primeiro
-          const { error: lErr } = await supabaseClient.from('log').delete().gt('id', 0);
+          // Deleta apenas os dados do banco ativo
+          const { error: lErr } = await supabaseClient.from('log').delete().eq('owner_email', activeWorkspaceOwner);
           if (lErr) throw lErr;
 
-          // Deleta todos os produtos
-          const { error: pErr } = await supabaseClient.from('products').delete().neq('id', 'non-existent-placeholder-id');
+          const { error: pErr } = await supabaseClient.from('products').delete().eq('owner_email', activeWorkspaceOwner);
           if (pErr) throw pErr;
 
-          // Deleta todos os fornecedores
-          const { error: sErr } = await supabaseClient.from('suppliers').delete().neq('id', 'non-existent-placeholder-id');
+          const { error: sErr } = await supabaseClient.from('suppliers').delete().eq('owner_email', activeWorkspaceOwner);
           if (sErr) throw sErr;
 
           notify('Banco de dados da nuvem limpo com sucesso.', 'ok');
@@ -6354,6 +6570,51 @@
           </div>
         `,
         sistema: `
+          <div class="config-section">
+            <h2>Acesso ao banco de dados</h2>
+            <div class="csub" style="margin-bottom: 0.75rem;">
+              Cada e-mail possui seu próprio banco isolado. Banco ativo: <strong style="color: var(--text);">${activeWorkspaceOwner || currentUserEmail || '—'}</strong>
+              ${activeWorkspaceOwner && currentUserEmail && activeWorkspaceOwner !== currentUserEmail ? `<button class="btn btn-ghost btn-sm" style="margin-left: 8px; padding: 3px 9px;" onclick="switchWorkspace('${currentUserEmail}')">Voltar ao meu banco</button>` : ''}
+            </div>
+
+            <div style="display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; margin-bottom: 0.9rem;">
+              <input class="cinp" type="email" id="share-email-input" placeholder="E-mail para dar acesso (ex: equipe@email.com)" style="flex: 2; min-width: 220px;" />
+              <select class="sel" id="share-role-select" style="flex: 1; min-width: 170px;">
+                <option value="editor">Editor (acesso total)</option>
+                <option value="viewer">Visualizador (somente leitura)</option>
+              </select>
+              <button class="btn btn-gold btn-sm" style="min-width: 130px; justify-content: center;" onclick="grantWorkspaceAccess()">Dar acesso</button>
+            </div>
+
+            <div style="margin-top: 0.5rem;">
+              <div class="clbl" style="margin-bottom: 0.45rem;">Pessoas com acesso ao meu banco (${mySharedUsers.length})</div>
+              ${mySharedUsers.length ? mySharedUsers.map(u => `
+                <div class="permission-row" style="padding: 0.55rem 0; border-bottom: 1px solid var(--hairline);">
+                  <div>
+                    <div style="font-size: 13px; font-weight: 600; color: var(--text);">${u.shared_with_email}</div>
+                    <div class="csub">${u.role === 'viewer' ? 'Visualizador (somente leitura)' : 'Editor (acesso total)'}</div>
+                  </div>
+                  <button class="btn btn-red btn-sm" onclick="revokeWorkspaceAccess('${u.id}', '${u.shared_with_email}')">Revogar</button>
+                </div>
+              `).join('') : `<div class="csub" style="padding: 0.4rem 0;">Nenhum outro e-mail tem acesso ao seu banco ainda.</div>`}
+            </div>
+
+            ${sharedWithMe.length ? `
+              <div style="margin-top: 1rem; padding-top: 0.8rem; border-top: 1px solid var(--hairline);">
+                <div class="clbl" style="margin-bottom: 0.45rem;">Bancos compartilhados comigo (${sharedWithMe.length})</div>
+                ${sharedWithMe.map(w => `
+                  <div class="permission-row" style="padding: 0.55rem 0; border-bottom: 1px solid var(--hairline);">
+                    <div>
+                      <div style="font-size: 13px; font-weight: 600; color: var(--text);">${w.owner_email}</div>
+                      <div class="csub">${w.role === 'viewer' ? 'Somente leitura' : 'Acesso de editor'}</div>
+                    </div>
+                    <button class="btn ${activeWorkspaceOwner === w.owner_email ? 'btn-gold' : 'btn-ghost'} btn-sm" onclick="switchWorkspace('${w.owner_email}')">${activeWorkspaceOwner === w.owner_email ? 'Ativo' : 'Abrir banco'}</button>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+
           <div class="config-section">
             <h2>Aparência</h2>
             
